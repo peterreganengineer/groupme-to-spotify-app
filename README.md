@@ -1,203 +1,99 @@
-# Peter Regan's GroupMe To Spotify Music App 🎵
+# GroupMe → Spotify 🎵
 
-A Python-based application that integrates GroupMe messaging with Spotify playlists. This project fetches music links shared in GroupMe conversations and automatically creates Spotify playlists based on date ranges.
+A hosted web app that collects every Spotify song your GroupMe chat shares and turns each month's songs into a Spotify playlist, automatically.
 
-## Features
+- **Dashboard**: songs per month, who shared what, likes, and top sharers
+- **One-click playlists**: create a month's playlist, or add the songs shared since you last updated it
+- **Automatic mode**: a daily job pulls new messages, keeps this month's playlist growing, and finishes last month's
+- **Full history import**: reads the whole chat back to the first message
+- **Settings**: playlist name template, public or private, timezone for month boundaries, and which chat to use
 
-- 🎵 **GroupMe Integration** - Fetches messages from GroupMe groups via API
-- 🎶 **Spotify Integration** - Creates and manages Spotify playlists
-- 💾 **MySQL Database** - Stores GroupMe messages and user data
-- 🔍 **Music Detection** - Automatically identifies Spotify song links in messages
-- 📊 **Data Management** - Refresh and sync GroupMe data with local database
-- 🔐 **Secure Credentials** - Environment variables for sensitive data
+## Stack
 
-## Prerequisites
+| Piece | Choice | Why |
+|---|---|---|
+| App | **Next.js 16** (React + TypeScript), Tailwind CSS | UI and API in one deployable project |
+| Hosting | **Vercel** (Hobby tier is free) | Push to GitHub and it deploys. HTTPS URL included. |
+| Database | **Postgres** via **Neon** (free tier, one click from Vercel) | Stores songs, track info, playlists, and settings. Tables are created automatically. |
+| Scheduler | **Vercel Cron** (`vercel.json`) | Runs `/api/cron` once a day |
+| Auth | Sign in with Spotify | The first account to sign in becomes the owner. Nobody else can get in. |
 
-- Python 3.8 or higher
-- MySQL Server
-- Spotify Developer Account
-- GroupMe API Access
+The original Python/MySQL scripts are kept in [`legacy/`](legacy/) for reference.
 
-## Installation
+## Deploy it
 
-### 1. Clone the Repository
+### 1. Create a Spotify app
 
-```bash
-git clone https://github.com/peterreganengineer/peter-regan-music.git
-cd peter-regan-music
-```
+1. Go to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and create an app (pick **Web API**).
+2. Under **Redirect URIs**, add `https://<your-app>.vercel.app/api/auth/callback`. You'll know the exact URL after step 3, so you can come back and add it then.
+3. Under **User Management**, add the Spotify account you'll sign in with.
+4. Copy the **Client ID** and **Client Secret**.
 
-### 2. Install Dependencies
+> Since February 2026, Spotify requires the owner of a Development Mode app to have **Spotify Premium**, and allows at most 5 users per app. That's fine for a personal app.
 
-```bash
-cd backend
-python3 -m pip install -r requirements.txt
-```
+### 2. Get a GroupMe token
 
-### 3. Set Up Environment Variables
+Sign in at [dev.groupme.com](https://dev.groupme.com/) and click **Access Token** at the top right. You don't need a group ID: you pick the chat in the app.
 
-Copy the example environment file and fill in your credentials:
+### 3. Deploy on Vercel
 
-```bash
-cp .env.example .env
-```
+1. On [vercel.com/new](https://vercel.com/new), import this GitHub repo. The defaults are fine.
+2. In the project's **Storage** tab, add a **Neon** Postgres database and connect it to the project. This sets `DATABASE_URL` for you.
+3. In **Settings → Environment Variables**, add:
 
-Edit `.env` with your actual credentials:
+   | Variable | Value |
+   |---|---|
+   | `SPOTIFY_CLIENT_ID` | from step 1 |
+   | `SPOTIFY_CLIENT_SECRET` | from step 1 |
+   | `GROUPME_TOKEN` | from step 2 |
+   | `APP_URL` | `https://<your-app>.vercel.app` (no trailing slash) |
+   | `SESSION_SECRET` | output of `openssl rand -hex 32` |
+   | `CRON_SECRET` | output of another `openssl rand -hex 32` |
+   | `OWNER_SPOTIFY_ID` | *(optional)* your Spotify user ID, to lock the app to you from the start |
 
-```bash
-# Spotify Configuration
-SPOTIFY_CLIENT_ID=your_client_id
-SPOTIFY_CLIENT_SECRET=your_client_secret
-SPOTIFY_REDIRECT_URI=http://127.0.0.1:8888/callback
-SPOTIFY_USERNAME=your_username
-SPOTIFY_SCOPE=playlist-modify-public
+4. Redeploy so the variables take effect. Make sure the Spotify redirect URI matches `APP_URL` + `/api/auth/callback`.
 
-# GroupMe Configuration
-GROUPME_TOKEN=your_groupme_token
-GROUPME_GROUP_ID=your_group_id
+### 4. Use it
 
-# Database Configuration
-DB_HOST=localhost
-DB_USER=root
-DB_PASSWORD=your_db_password
-DB_NAME=groupme
-```
+Open your URL, **Sign in with Spotify**, and pick your GroupMe chat. The app imports the full chat history, which takes a minute or two for big chats. Then:
 
-### 4. Set Up Database
+- Click a month, then **Create playlist**.
+- Leave **Automatic playlists** on. Every day at 13:17 UTC the cron job syncs the chat, adds new songs to this month's playlist, and finishes last month's. Turn off "Update this month's playlist daily" in Settings if you only want a playlist once each month is over.
 
-Create a MySQL database and tables:
+Songs you remove from a playlist in Spotify aren't re-added.
 
-```sql
-CREATE DATABASE groupme;
-```
-
-Refer to your database schema files for table structures.
-
-## Configuration
-
-### Getting Spotify Credentials
-
-1. Visit [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
-2. Create a new application
-3. Copy your **Client ID** and **Client Secret**
-4. Go to **Edit Settings** and add Redirect URI: `http://127.0.0.1:8888/callback`
-5. Update your `.env` file
-
-### Getting GroupMe Credentials
-
-1. Go to [GroupMe Developer](https://dev.groupme.com/)
-2. Create an API token
-3. Find your group ID from the GroupMe API
-4. Update your `.env` file
-
-## Usage
-
-### Refresh GroupMe Messages
-
-Fetches the latest messages from your GroupMe group and stores them in the database:
+## Run locally
 
 ```bash
-python3 groupme_refresh_messages.py
+npm install
+cp .env.example .env.local   # fill in values; DATABASE_URL can be any Postgres
+npm run dev                  # http://127.0.0.1:3000
 ```
 
-### Refresh GroupMe Users
+Spotify doesn't accept `localhost` redirect URIs. Use `http://127.0.0.1:3000/api/auth/callback`, and set `APP_URL=http://127.0.0.1:3000`.
 
-Updates user information from GroupMe group members:
+To run the daily job by hand:
 
 ```bash
-python3 groupme_refresh_users.py
+curl -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/cron
 ```
 
-### Create Spotify Playlist from GroupMe Songs
+## How it works
 
-Creates a new Spotify playlist with songs shared in GroupMe within a date range:
-
-```bash
-python3 groupme_to_spotify.py "Playlist Name" "2024-01-01" "2024-12-31"
+```
+src/
+  app/page.tsx               sign-in page or dashboard
+  app/api/auth/*             Spotify OAuth (login, callback, logout)
+  app/api/sync               pulls GroupMe messages (new ones, then older history)
+  app/api/state              dashboard data
+  app/api/months/[month]     songs for a month, with track details from Spotify
+  app/api/months/[month]/playlist   create or update that month's playlist
+  app/api/cron               daily automatic run (secured with CRON_SECRET)
+  components/Dashboard.tsx   the UI
+  lib/                       GroupMe + Spotify clients, sync, playlist logic, DB schema
 ```
 
-**Parameters:**
-- `Playlist Name`: Name for the new Spotify playlist
-- `start_date`: Start date (YYYY-MM-DD format)
-- `end_date`: End date (YYYY-MM-DD format)
-
-## Security
-
-⚠️ **Important Security Notes:**
-
-- **Never commit `.env`** - It contains sensitive credentials
-- **Keep `.env` local** - This file should only exist on your machine
-- **Share `.env.example`** - Other developers use this as a template
-- **Regenerate credentials if exposed** - If keys are ever public, regenerate them immediately
-- **Add to `.gitignore`** - `.env` is already in `.gitignore`
-
-## Environment Variables
-
-The application uses the following environment variables:
-
-| Variable | Description | Example |
-|----------|-------------|---------|
-| `SPOTIFY_CLIENT_ID` | Spotify app client ID | `abc123...` |
-| `SPOTIFY_CLIENT_SECRET` | Spotify app secret | `xyz789...` |
-| `SPOTIFY_REDIRECT_URI` | OAuth redirect URL | `http://127.0.0.1:8888/callback` |
-| `SPOTIFY_USERNAME` | Your Spotify username | `username123` |
-| `SPOTIFY_SCOPE` | Spotify API scope | `playlist-modify-public` |
-| `GROUPME_TOKEN` | GroupMe API token | `abc123...` |
-| `GROUPME_GROUP_ID` | GroupMe group ID | `123456789` |
-| `DB_HOST` | MySQL host | `localhost` |
-| `DB_USER` | MySQL user | `root` |
-| `DB_PASSWORD` | MySQL password | `your_password` |
-| `DB_NAME` | MySQL database name | `groupme` |
-
-## Dependencies
-
-- **spotipy** - Spotify Web API library
-- **python-dotenv** - Environment variable management
-- **requests** - HTTP library for GroupMe API
-- **mysql-connector-python** - MySQL database connector
-
-See `requirements.txt` for the complete list.
-
-## Troubleshooting
-
-### Module not found errors
-
-Make sure you've installed all dependencies:
-```bash
-python3 -m pip install -r requirements.txt
-```
-
-### Authentication errors
-
-- Verify your `.env` file has the correct credentials
-- Check that tokens haven't expired (regenerate if needed)
-- Ensure redirect URI matches exactly in Spotify settings
-
-### Database connection errors
-
-- Ensure MySQL is running
-- Verify database host, user, and password in `.env`
-- Check that the database exists
-
-### Python version issues
-
-Use `python3` instead of `python`:
-```bash
-python3 groupme_refresh_messages.py
-```
-
-## Contributing
-
-This is a personal project. For improvements or bug reports, please open an issue or submit a pull request.
-
-
-## Support
-
-For issues or questions, please refer to:
-- [Spotify API Documentation](https://developer.spotify.com/documentation/web-api)
-- [GroupMe API Documentation](https://dev.groupme.com/docs/v3)
-- [Python-Dotenv Documentation](https://python-dotenv.readthedocs.io/)
-
----
-
-**Last Updated:** January 2026
+- Only messages containing Spotify track links are stored: `open.spotify.com/track/…` (including `/intl-xx/` links), `spotify:track:…`, and `spotify.link` short links.
+- A track shared more than once in a month appears once in the playlist, in the order it was first shared.
+- Months follow the timezone set in Settings (default `America/New_York`).
+- Playlists are created with Spotify's current endpoints (`POST /me/playlists`, `POST /playlists/{id}/items`). The older endpoints are used as a fallback.
