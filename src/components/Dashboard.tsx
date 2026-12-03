@@ -69,6 +69,7 @@ export default function Dashboard() {
   const [syncing, setSyncing] = useState<null | "new" | "history">(null);
   const [showSettings, setShowSettings] = useState(false);
   const [pickGroup, setPickGroup] = useState(false);
+  const [showLink, setShowLink] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -249,7 +250,14 @@ export default function Dashboard() {
               </p>
             </Card>
           ) : (
-            <section className="mt-6 grid gap-6 lg:grid-cols-[320px_1fr]">
+            <>
+            <div className="mt-6 flex items-center justify-between gap-3">
+              <p className="text-sm text-zinc-400">Already made playlists for some months on Spotify?</p>
+              <Button variant="ghost" onClick={() => setShowLink(true)}>
+                Link existing playlists
+              </Button>
+            </div>
+            <section className="mt-4 grid gap-6 lg:grid-cols-[320px_1fr]">
               <MonthList
                 months={state.months}
                 current={state.currentMonth}
@@ -268,8 +276,21 @@ export default function Dashboard() {
                 />
               )}
             </section>
+            </>
           )}
         </>
+      )}
+
+      {showLink && (
+        <LinkDialog
+          months={state.months}
+          onClose={() => setShowLink(false)}
+          onDone={(text) => {
+            setShowLink(false);
+            refresh();
+            setToast({ kind: "ok", text });
+          }}
+        />
       )}
 
       {showSettings && (
@@ -836,6 +857,187 @@ function Row({
         <p className="text-xs text-zinc-500">{text}</p>
       </div>
       <Toggle checked={checked} onChange={onChange} />
+    </div>
+  );
+}
+
+type MyPlaylist = { id: string; name: string; url: string | null; image: string | null; total: number; guess: string | null };
+
+/**
+ * Matches existing Spotify playlists to months. Suggestions come from the month
+ * in each playlist's name; linking changes nothing on Spotify.
+ */
+function LinkDialog({
+  months,
+  onClose,
+  onDone,
+}: {
+  months: MonthSummary[];
+  onClose: () => void;
+  onDone: (summary: string) => void;
+}) {
+  const [playlists, setPlaylists] = useState<MyPlaylist[] | null>(null);
+  const [choice, setChoice] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
+  const [onlyMatches, setOnlyMatches] = useState(true);
+
+  useEffect(() => {
+    api<MyPlaylist[]>("/api/spotify-playlists").then(
+      (list) => {
+        const initial: Record<string, string> = {};
+        for (const m of months) {
+          const candidates = list.filter((p) => p.guess === m.month);
+          initial[m.month] = m.playlist?.id ?? candidates[0]?.id ?? "";
+        }
+        setPlaylists(list);
+        setChoice(initial);
+      },
+      (e) => setError((e as Error).message),
+    );
+  }, [months]);
+
+  const byId = useMemo(() => new Map((playlists ?? []).map((p) => [p.id, p])), [playlists]);
+  const sortedByName = useMemo(
+    () => [...(playlists ?? [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })),
+    [playlists],
+  );
+  const current = (month: string) => months.find((m) => m.month === month)?.playlist?.id ?? "";
+  const changes = months.filter((m) => (choice[m.month] ?? "") !== current(m.month));
+
+  const usedBy = new Map<string, string[]>();
+  for (const [month, id] of Object.entries(choice)) if (id) usedBy.set(id, [...(usedBy.get(id) ?? []), month]);
+  const clashes = [...usedBy.values()].filter((ms) => ms.length > 1);
+
+  const rows = months.filter(
+    (m) => !onlyMatches || m.playlist || choice[m.month] || playlists?.some((p) => p.guess === m.month),
+  );
+
+  async function apply() {
+    setError(null);
+    let linked = 0;
+    let unlinked = 0;
+    let missing = 0;
+    try {
+      for (const [i, m] of changes.entries()) {
+        const id = choice[m.month] ?? "";
+        setProgress(`${id ? "Linking" : "Unlinking"} ${monthLabel(m.month)} (${i + 1} of ${changes.length})…`);
+        if (id) {
+          const r = await api<{ missing: number }>(`/api/months/${m.month}/link`, {
+            method: "PUT",
+            body: JSON.stringify({ playlist_id: id }),
+          });
+          linked++;
+          missing += r.missing;
+        } else {
+          await api(`/api/months/${m.month}/link`, { method: "DELETE" });
+          unlinked++;
+        }
+      }
+      const parts = [];
+      if (linked) parts.push(`Linked ${linked} ${linked === 1 ? "playlist" : "playlists"}`);
+      if (unlinked) parts.push(`unlinked ${unlinked}`);
+      if (linked) parts.push(missing ? `${missing} songs can be added` : "all songs already in them");
+      onDone(parts.join(" · "));
+    } catch (err) {
+      setError((err as Error).message);
+      setProgress(null);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={onClose}>
+      <div
+        className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl border border-white/10 bg-[#121614] p-6 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-xl font-semibold">Link existing playlists</h2>
+        <p className="mt-1 text-sm text-zinc-400">
+          Pick the Spotify playlist you already made for each month. Suggestions come from the month in the playlist&apos;s
+          name. Linking doesn&apos;t change anything on Spotify: afterwards, a month&apos;s update only adds the songs its
+          playlist is missing.
+        </p>
+
+        {!playlists && !error && <p className="mt-6 text-sm text-zinc-500">Loading your Spotify playlists…</p>}
+        {playlists && (
+          <>
+            <label className="mt-4 flex items-center gap-2 text-sm text-zinc-300">
+              <input type="checkbox" checked={onlyMatches} onChange={(e) => setOnlyMatches(e.target.checked)} />
+              Only show months with a playlist or a suggestion ({rows.length} of {months.length})
+            </label>
+            <ul className="scrollbar-thin mt-3 min-h-0 flex-1 divide-y divide-white/[0.05] overflow-y-auto rounded-lg border border-white/[0.07]">
+              {rows.map((m) => {
+                const value = choice[m.month] ?? "";
+                const candidates = playlists.filter((p) => p.guess === m.month);
+                const changed = value !== current(m.month);
+                const clash = !!value && (usedBy.get(value)?.length ?? 0) > 1;
+                const others = candidates.filter((c) => c.id !== value);
+                return (
+                  <li key={m.month} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+                    <div className="w-36 shrink-0">
+                      <p className="text-sm font-medium">{monthLabel(m.month)}</p>
+                      <p className="text-xs text-zinc-500">{m.songs} songs shared</p>
+                    </div>
+                    <select
+                      value={value}
+                      onChange={(e) => setChoice({ ...choice, [m.month]: e.target.value })}
+                      className={`min-w-0 flex-1 rounded-lg border bg-black/30 px-3 py-2 text-sm outline-none focus:border-accent ${
+                        clash ? "border-red-500/60" : changed ? "border-accent/60" : "border-white/10"
+                      }`}
+                    >
+                      <option value="">No playlist</option>
+                      {candidates.length > 0 && (
+                        <optgroup label="Named for this month">
+                          {candidates.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({p.total})
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <optgroup label="All your playlists">
+                        {sortedByName.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.total})
+                          </option>
+                        ))}
+                      </optgroup>
+                    </select>
+                    <span className="w-20 shrink-0 text-right text-xs">
+                      {clash ? (
+                        <span className="text-red-300">Used twice</span>
+                      ) : changed ? (
+                        <span className="text-accent">{value ? "Will link" : "Will unlink"}</span>
+                      ) : value ? (
+                        <span className="text-zinc-500">Linked</span>
+                      ) : null}
+                    </span>
+                    {others.length > 0 && (
+                      <p className="basis-full pl-[9.75rem] text-xs text-amber-300/90">
+                        Also named for this month: {others.map((o) => byId.get(o.id)?.name).join(", ")}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+
+        {error && <p className="mt-4 text-sm text-red-300">{error}</p>}
+        {clashes.length > 0 && (
+          <p className="mt-4 text-sm text-red-300">A playlist can only belong to one month. Fix the rows marked “Used twice”.</p>
+        )}
+        <div className="mt-5 flex items-center justify-end gap-3">
+          {progress && <span className="mr-auto text-sm text-zinc-400">{progress}</span>}
+          <Button variant="ghost" onClick={onClose} disabled={!!progress}>
+            Cancel
+          </Button>
+          <Button onClick={apply} busy={!!progress} disabled={!playlists || !changes.length || clashes.length > 0}>
+            {changes.length ? `Save ${changes.length} ${changes.length === 1 ? "change" : "changes"}` : "No changes"}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

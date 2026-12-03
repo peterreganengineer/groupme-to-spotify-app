@@ -32,6 +32,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel
@@ -40,8 +41,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# legacy python app
-/legacy/.env
+# leftovers from the old Python scripts, if still on disk (never commit: they hold tokens)
+/backend/
+.venv/
 __pycache__/
 *.pyc
 .cache

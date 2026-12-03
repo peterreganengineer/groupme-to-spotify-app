@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
     return res;
   } catch (err) {
     console.error(err);
-    return fail("Could not finish signing in with Spotify. Check the server logs.");
+    const detail = err instanceof Error ? err.message : String(err);
+    return fail(`Could not finish signing in with Spotify: ${detail.slice(0, 300)}`);
   }
 }

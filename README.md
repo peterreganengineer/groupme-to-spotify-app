@@ -6,6 +6,7 @@ A hosted web app that collects every Spotify song your GroupMe chat shares and t
 - **One-click playlists**: create a month's playlist, or add the songs shared since you last updated it
 - **Automatic mode**: a daily job pulls new messages, keeps this month's playlist growing, and finishes last month's
 - **Full history import**: reads the whole chat back to the first message
+- **Link existing playlists**: adopt playlists you already made (it reads the month from names like `ShedSpread-Nov-2026`), so updates only add the songs they're missing
 - **Settings**: playlist name template, public or private, timezone for month boundaries, and which chat to use
 
 ## Stack
@@ -18,7 +19,7 @@ A hosted web app that collects every Spotify song your GroupMe chat shares and t
 | Scheduler | **Vercel Cron** (`vercel.json`) | Runs `/api/cron` once a day |
 | Auth | Sign in with Spotify | The first account to sign in becomes the owner. Nobody else can get in. |
 
-The original Python/MySQL scripts are kept in [`legacy/`](legacy/) for reference.
+This replaces the original Python/MySQL terminal scripts, which remain in the git history.
 
 ## Deploy it
 

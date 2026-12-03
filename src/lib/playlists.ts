@@ -59,7 +59,11 @@ export async function listMonths(settings: Settings): Promise<MonthSummary[]> {
       from posts group by 1
     )
     select m.*, p.spotify_playlist_id as pid, p.url, p.name, p.updated_at,
-           (select count(*)::int from playlist_tracks pt where pt.month = m.month) as synced
+           -- Only songs shared that month count: a linked playlist may hold others too.
+           (select count(*)::int from playlist_tracks pt
+             where pt.month = m.month and exists (
+               select 1 from posts po where po.track_id = pt.track_id
+                 and to_char(po.created_at at time zone ${tz}, 'YYYY-MM') = m.month)) as synced
     from m left join playlists p on p.month = m.month
     order by m.month desc`;
   return rows.map((r) => ({

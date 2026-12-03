@@ -108,8 +108,11 @@ export async function spotify<T>(
       body: init.body ? JSON.stringify(init.body) : undefined,
       cache: "no-store",
     });
-    if (res.status === 429 && attempt < 3) {
-      const wait = Number(res.headers.get("retry-after") ?? "2");
+    // Retry rate limits, and Spotify's occasional 5xx errors on reads (a retried
+    // write could add tracks twice).
+    const readError = res.status >= 500 && (init.method ?? "GET") === "GET";
+    if ((res.status === 429 || readError) && attempt < 3) {
+      const wait = res.status === 429 ? Number(res.headers.get("retry-after") ?? "2") : attempt + 1;
       await new Promise((r) => setTimeout(r, Math.min(wait, 10) * 1000));
       continue;
     }
