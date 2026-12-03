@@ -7,6 +7,7 @@ A hosted web app that collects every Spotify song your GroupMe chat shares and t
 - **Automatic mode**: a daily job pulls new messages, keeps this month's playlist growing, and finishes last month's
 - **Full history import**: reads the whole chat back to the first message
 - **Link existing playlists**: adopt playlists you already made (it reads the month from names like `ShedSpread-Nov-2026`), so updates only add the songs they're missing
+- **Share page**: a read-only link for friends in the chat, with no sign-in
 - **Settings**: playlist name template, public or private, timezone for month boundaries, and which chat to use
 
 ## Stack
@@ -63,6 +64,19 @@ Open your URL, **Sign in with Spotify**, and pick your GroupMe chat. The app imp
 
 Songs you remove from a playlist in Spotify aren't re-added.
 
+### Share it with the chat
+
+Only you can sign in, and a Development Mode Spotify app allows just 5 users, so friends get a read-only page instead. They don't need to sign in to anything.
+
+1. Open **Settings** and turn on **Share with friends**.
+2. Copy the link (`https://<your-app>.vercel.app/share/<token>`) and post it in the chat.
+
+The page shows each month's songs, who shared them, and likes. It has no buttons that change anything, and it doesn't show tokens or settings. It reads only from the database, so viewers never call Spotify. Track names and album art appear once the details are cached, which happens when you open that month on your dashboard.
+
+- **Playlist links**: a month links to its playlist only if the playlist is public. Spotify opens private playlists only for their owner, so for those the page says the playlist is private. Turn on **Public playlists** in Settings before playlists are created. If you make a playlist public in Spotify later, the page shows the link once the app next adds songs to it, or right away if you link the playlist again.
+- **Turning it off**: with sharing off, the link returns 404. Turning it back on brings back the same link.
+- **New link**: **Make a new link** replaces the token. The old link returns 404 straight away.
+
 ## Run locally
 
 ```bash
@@ -90,6 +104,7 @@ src/
   app/api/months/[month]     songs for a month, with track details from Spotify
   app/api/months/[month]/playlist   create or update that month's playlist
   app/api/cron               daily automatic run (secured with CRON_SECRET)
+  app/share/[token]          read-only share page for friends (no sign-in)
   components/Dashboard.tsx   the UI
   lib/                       GroupMe + Spotify clients, sync, playlist logic, DB schema
 ```

@@ -89,6 +89,12 @@ create table if not exists playlist_tracks (
   added_at timestamptz not null default now(),
   primary key (month, track_id)
 );
+
+-- Read-only share page. Added after the first release, so existing databases get them here.
+alter table settings add column if not exists share_enabled boolean not null default false;
+alter table settings add column if not exists share_token text;
+-- Whether the playlist is public on Spotify; null when not known yet.
+alter table playlists add column if not exists public boolean;
 `;
 
 /** Creates tables on first use so a fresh deploy needs no migration step. */
@@ -126,6 +132,8 @@ export type Settings = {
   last_synced_at: Date | null;
   last_cron_at: Date | null;
   last_cron_result: string | null;
+  share_enabled: boolean;
+  share_token: string | null;
 };
 
 export async function getSettings(): Promise<Settings> {
