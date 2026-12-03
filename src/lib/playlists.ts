@@ -122,6 +122,18 @@ export type BuildResult = { month: string; url: string | null; name: string; cre
  * Songs removed from the playlist by hand are not re-added.
  */
 export async function buildPlaylist(month: string): Promise<BuildResult> {
+  parseMonth(month);
+  const s = await db();
+  // Hold a per-month lock so the daily job and a click can't both create a playlist.
+  return s.begin(async (t) => {
+    const [{ locked }] = await t<{ locked: boolean }[]>`
+      select pg_try_advisory_xact_lock(hashtext(${"build:" + month})) as locked`;
+    if (!locked) throw new Error(`${playlistName("{month} {year}", month, null)} is already being updated. Try again in a minute.`);
+    return buildLocked(month);
+  });
+}
+
+async function buildLocked(month: string): Promise<BuildResult> {
   const settings = await getSettings();
   const s = await db();
   const songs = (await monthSongs(settings, month)).filter((x) => !x.unavailable);
@@ -151,11 +163,10 @@ export async function buildPlaylist(month: string): Promise<BuildResult> {
   }
 
   const toAdd = songs.filter((x) => !x.in_playlist).map((x) => x.track_id);
-  const added = await addTracks(existing.spotify_playlist_id, toAdd);
-  if (added.length) {
-    await s`insert into playlist_tracks ${s(added.map((track_id) => ({ month, track_id })))} on conflict do nothing`;
-  }
+  const added = await addTracks(existing.spotify_playlist_id, toAdd, async (ids) => {
+    await s`insert into playlist_tracks ${s(ids.map((track_id) => ({ month, track_id })))} on conflict do nothing`;
+  });
   await s`update playlists set updated_at = now() where month = ${month}`;
 
-  return { month, url: existing.url, name: existing.name ?? name, created, added: added.length, total: songs.length };
+  return { month, url: existing.url, name: existing.name ?? name, created, added, total: songs.length };
 }

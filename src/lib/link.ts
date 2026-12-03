@@ -31,7 +31,13 @@ export function guessMonth(name: string): string | null {
   const word = [...MONTH_WORD.keys()].sort((a, b) => b.length - a.length).join("|");
   const wordFirst = new RegExp(`(?:^|[^a-z])(${word})(?![a-z])[\\s\\-_.,/']*(\\d{4}|\\d{2})(?!\\d)`);
   const yearFirst = new RegExp(`(?<!\\d)(\\d{4})[\\s\\-_.,/']*(${word})(?![a-z])`);
-  let m = wordFirst.exec(text);
+  // "Nov 15, 2025": skip the day so it isn't read as a two-digit year.
+  const withDay = new RegExp(
+    `(?:^|[^a-z])(${word})(?![a-z])[\\s\\-_.,/']*\\d{1,2}(?:st|nd|rd|th)?[\\s\\-_.,/']+(\\d{4})(?!\\d)`,
+  );
+  let m = withDay.exec(text);
+  if (m) return `${m[2]}-${pad(MONTH_WORD.get(m[1])!)}`;
+  m = wordFirst.exec(text);
   if (m) return `${fullYear(m[2])}-${pad(MONTH_WORD.get(m[1])!)}`;
   m = yearFirst.exec(text);
   if (m) return `${m[1]}-${pad(MONTH_WORD.get(m[2])!)}`;

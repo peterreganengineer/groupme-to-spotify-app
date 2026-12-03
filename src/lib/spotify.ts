@@ -68,6 +68,10 @@ export async function saveTokens(t: TokenResponse) {
     where id = 1`;
 }
 
+declare global {
+  var __tokenRefresh: Promise<string> | undefined;
+}
+
 async function accessToken(): Promise<string> {
   const settings = await getSettings();
   if (
@@ -78,9 +82,17 @@ async function accessToken(): Promise<string> {
     return settings.access_token;
   }
   if (!settings.refresh_token) throw new Error("Spotify is not connected. Sign in again.");
-  const t = await tokenRequest({ grant_type: "refresh_token", refresh_token: settings.refresh_token });
-  await saveTokens(t);
-  return t.access_token;
+  // Share one refresh between concurrent callers.
+  const refreshToken = settings.refresh_token;
+  globalThis.__tokenRefresh ??= tokenRequest({ grant_type: "refresh_token", refresh_token: refreshToken })
+    .then(async (t) => {
+      await saveTokens(t);
+      return t.access_token;
+    })
+    .finally(() => {
+      globalThis.__tokenRefresh = undefined;
+    });
+  return globalThis.__tokenRefresh;
 }
 
 export class SpotifyError extends Error {
@@ -188,31 +200,42 @@ export async function createPlaylist(name: string, isPublic: boolean, descriptio
   }
 }
 
+/**
+ * Whether the playlist is still in the owner's library. Deleting a playlist in
+ * Spotify only unfollows it (GET /playlists/{id} keeps working), so check the
+ * owner's own list instead.
+ */
 export async function playlistExists(id: string) {
-  try {
-    await spotify(`/playlists/${id}?fields=id`);
-    return true;
-  } catch (err) {
-    if (err instanceof SpotifyError && err.status === 404) return false;
-    throw err;
+  for (let offset = 0; offset < 2000; offset += 50) {
+    const page = await spotify<{ items: ({ id: string } | null)[]; next: string | null }>(
+      `/me/playlists?limit=50&offset=${offset}`,
+    );
+    if (page.items.some((p) => p?.id === id)) return true;
+    if (!page.next) return false;
   }
+  return false;
 }
 
-/** Adds tracks in batches of 100. Returns the IDs that were added. */
-export async function addTracks(playlistId: string, trackIds: string[]) {
-  const added: string[] = [];
+/**
+ * Adds tracks in batches of 100. `onAdded` runs after each successful add, so
+ * callers can record progress even if a later batch fails.
+ */
+export async function addTracks(playlistId: string, trackIds: string[], onAdded: (ids: string[]) => Promise<void>) {
+  let added = 0;
   for (let i = 0; i < trackIds.length; i += 100) {
     const batch = trackIds.slice(i, i + 100);
     try {
       await addBatch(playlistId, batch);
-      added.push(...batch);
+      await onAdded(batch);
+      added += batch.length;
     } catch (err) {
       if (!(err instanceof SpotifyError) || err.status !== 400) throw err;
       // One bad ID rejects the whole batch, so retry one at a time.
       for (const id of batch) {
         try {
           await addBatch(playlistId, [id]);
-          added.push(id);
+          await onAdded([id]);
+          added++;
         } catch (e) {
           if (!(e instanceof SpotifyError) || e.status !== 400) throw e;
         }

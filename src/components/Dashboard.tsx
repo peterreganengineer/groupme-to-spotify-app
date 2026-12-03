@@ -174,7 +174,12 @@ export default function Dashboard() {
                 <p className="text-xs uppercase tracking-wider text-zinc-500">GroupMe chat</p>
                 <p className="truncate text-lg font-semibold">{state.group.name}</p>
               </div>
-              <button onClick={() => setPickGroup(true)} className="text-sm text-zinc-400 hover:text-white">
+              <button
+                onClick={() => setPickGroup(true)}
+                disabled={!!syncing}
+                title={syncing ? "Wait for the sync to finish" : undefined}
+                className="text-sm text-zinc-400 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
                 Change
               </button>
             </Card>
@@ -215,8 +220,12 @@ export default function Dashboard() {
                 <Toggle
                   checked={state.settings.auto_enabled}
                   onChange={async (v) => {
-                    await api("/api/settings", { method: "PUT", body: JSON.stringify({ auto_enabled: v }) });
-                    refresh();
+                    try {
+                      await api("/api/settings", { method: "PUT", body: JSON.stringify({ auto_enabled: v }) });
+                      refresh();
+                    } catch (err) {
+                      setToast({ kind: "error", text: (err as Error).message });
+                    }
                   }}
                 />
               </div>
@@ -881,12 +890,15 @@ function LinkDialog({
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [onlyMatches, setOnlyMatches] = useState(true);
+  // Suggestions are worked out once, from the months as they were when the
+  // dialog opened, so a dashboard refresh doesn't reset the user's picks.
+  const [initialMonths] = useState(months);
 
   useEffect(() => {
     api<MyPlaylist[]>("/api/spotify-playlists").then(
       (list) => {
         const initial: Record<string, string> = {};
-        for (const m of months) {
+        for (const m of initialMonths) {
           const candidates = list.filter((p) => p.guess === m.month);
           initial[m.month] = m.playlist?.id ?? candidates[0]?.id ?? "";
         }
@@ -895,7 +907,7 @@ function LinkDialog({
       },
       (e) => setError((e as Error).message),
     );
-  }, [months]);
+  }, [initialMonths]);
 
   const byId = useMemo(() => new Map((playlists ?? []).map((p) => [p.id, p])), [playlists]);
   const sortedByName = useMemo(

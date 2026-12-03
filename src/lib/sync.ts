@@ -13,13 +13,30 @@ function byTime(a: GroupMeMessage, b: GroupMeMessage) {
   return a.created_at - b.created_at || (BigInt(a.id) < BigInt(b.id) ? -1 : 1);
 }
 
-async function storeSongs(messages: GroupMeMessage[]) {
+/** Resolves every short link on a page at once, a few at a time, so one slow page can't eat the time budget. */
+async function resolveAll(messages: GroupMeMessage[]) {
+  const links = [...new Set(messages.flatMap((m) => extractShortLinks(m.text)))];
+  const resolved = new Map<string, string | null>();
+  const queue = [...links];
+  await Promise.all(
+    Array.from({ length: 10 }, async () => {
+      for (let link = queue.shift(); link; link = queue.shift()) resolved.set(link, await resolveShortLink(link));
+    }),
+  );
+  return resolved;
+}
+
+async function storeSongs(messages: GroupMeMessage[], groupId: string) {
   const s = await db();
+  const resolved = await resolveAll(messages);
+  // The chat may have been switched while this page was being read.
+  const [current] = await s<{ group_id: string | null }[]>`select group_id from settings where id = 1`;
+  if (current?.group_id !== groupId) throw new Error("The GroupMe chat was changed during the sync.");
   let inserted = 0;
   for (const m of messages) {
     const ids = extractTrackIds(m.text);
     for (const link of extractShortLinks(m.text)) {
-      const id = await resolveShortLink(link);
+      const id = resolved.get(link);
       if (id && !ids.includes(id)) ids.push(id);
     }
     for (const trackId of ids) {
@@ -66,7 +83,7 @@ export async function syncMessages({
   if (!newest) {
     const page = (await getMessages(groupId)).sort(byTime);
     scanned += page.length;
-    newSongs += await storeSongs(page);
+    newSongs += await storeSongs(page, groupId);
     newest = page.at(-1)?.id ?? null;
     oldest = page[0]?.id ?? null;
     done = page.length < 100;
@@ -78,7 +95,7 @@ export async function syncMessages({
     const page = (await getMessages(groupId, { after_id: newest })).sort(byTime);
     if (!page.length) break;
     scanned += page.length;
-    newSongs += await storeSongs(page);
+    newSongs += await storeSongs(page, groupId);
     newest = page.at(-1)!.id;
     await save();
   }
@@ -90,7 +107,7 @@ export async function syncMessages({
       done = true;
     } else {
       scanned += page.length;
-      newSongs += await storeSongs(page);
+      newSongs += await storeSongs(page, groupId);
       oldest = page[0].id;
     }
     await save();
