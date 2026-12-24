@@ -72,7 +72,7 @@ Only you can sign in, and a Development Mode Spotify app allows just 5 users, so
 1. Open **Settings** and turn on **Share with friends**.
 2. Copy the link (`https://<your-app>.vercel.app/share/<token>`) and post it in the chat.
 
-The page shows the top contributors, each month's songs, who shared them, and likes. It has no buttons that change anything, and it doesn't show tokens or settings. It reads only from the database, so viewers never call Spotify. Track names and album art appear once the details are cached, which happens when you open that month on your dashboard.
+The page shows the top contributors, each month's songs, who shared them, and likes. It has no buttons that change anything, and it doesn't show tokens or settings. Viewers never use your Spotify account or its rate limit. Song names and album art come from Spotify's public oEmbed lookup and are saved in the database. New songs are named by the daily job, older ones while your dashboard is open, and any still missing when someone opens that month. Artist names need the Web API, so they appear after you open the month on your dashboard.
 
 - **Playlist links**: a month links to its playlist only if the playlist is public. Spotify opens private playlists only for their owner, so for those the page says the playlist is private. Turn on **Public playlists** in Settings before playlists are created. If you make a playlist public in Spotify later, the page shows the link once the app next adds songs to it, or right away if you link the playlist again.
 - **Turning it off**: with sharing off, the link returns 404. Turning it back on brings back the same link.
@@ -104,6 +104,8 @@ src/
   app/api/state              dashboard data
   app/api/months/[month]     songs for a month, with track details from Spotify
   app/api/months/[month]/playlist   create or update that month's playlist
+  app/api/names              looks up missing song names while the dashboard is open
+  app/api/share/[token]      songs and missing names for the share page
   app/api/cron               daily automatic run (secured with CRON_SECRET)
   app/share/[token]          read-only share page for friends (no sign-in)
   components/Dashboard.tsx   the UI

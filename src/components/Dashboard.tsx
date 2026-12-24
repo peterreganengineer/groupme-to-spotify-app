@@ -29,6 +29,8 @@ type State = {
   };
   stats: { posts: number; songs: number; contributors: number };
   contributors: ContributorStats;
+  /** Songs whose names haven't been looked up yet. */
+  unnamed: number;
   currentMonth: string;
   months: MonthSummary[];
 };
@@ -91,6 +93,27 @@ export default function Dashboard() {
     const t = setTimeout(() => setToast(null), 6000);
     return () => clearTimeout(t);
   }, [toast]);
+
+  // While the dashboard is open, look up missing song names in the background.
+  const [unnamed, setUnnamed] = useState<number | null>(null);
+  const hasUnnamed = (state?.unnamed ?? 0) > 0;
+  useEffect(() => {
+    if (!hasUnnamed) return;
+    let stopped = false;
+    (async () => {
+      for (let stalls = 0; !stopped && stalls < 5; ) {
+        const r = await api<{ filled: number; remaining: number }>("/api/names", { method: "POST" });
+        if (stopped) return;
+        setUnnamed(r.remaining);
+        if (r.remaining <= 0) return;
+        stalls = r.filled ? 0 : stalls + 1;
+        if (!r.filled) await new Promise((res) => setTimeout(res, 10000));
+      }
+    })().catch(() => setUnnamed(null));
+    return () => {
+      stopped = true;
+    };
+  }, [hasUnnamed]);
 
   const activeMonth = selected ?? state?.months[0]?.month ?? null;
 
@@ -248,6 +271,12 @@ export default function Dashboard() {
             <Stat label="Contributors" value={state.stats.contributors} />
             <Stat label="Playlists made" value={playlistsMade} />
           </section>
+
+          {!!unnamed && unnamed > 0 && (
+            <p role="status" className="mt-4 text-sm text-zinc-400">
+              Loading song names: {unnamed.toLocaleString()} left. Keep this page open to finish.
+            </p>
+          )}
 
           {state.months.length === 0 ? (
             <Card className="mt-6 py-14 text-center">

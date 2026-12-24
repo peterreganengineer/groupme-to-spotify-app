@@ -4,6 +4,7 @@ import { db, getSettings } from "@/lib/db";
 import { listMonths, monthKeyNow } from "@/lib/playlists";
 import { ownerOnly } from "@/lib/session";
 import { cacheTrackDetails } from "@/lib/spotify";
+import { unnamedTracks } from "@/lib/trackNames";
 
 export const GET = ownerOnly(async () => {
   const settings = await getSettings();
@@ -12,11 +13,12 @@ export const GET = ownerOnly(async () => {
     select count(*)::int as posts, count(distinct track_id)::int as songs,
            count(distinct user_id)::int as contributors from posts`;
   const contributors = await contributorStats(settings);
-  // Fill in names for the highlighted songs, so the share page (which never calls
-  // Spotify) can show them. Runs after the response, so it can't slow the dashboard.
+  // Fill in details for the highlighted songs, so the share page can show them. Runs after the response, so it can't slow the dashboard.
   const { mostLiked, anthem } = contributors.highlights;
-  const unnamed = [mostLiked, anthem].flatMap((t) => (t && !t.name ? [t.track_id] : []));
+  const unnamed = [mostLiked, anthem].flatMap((t) => (t && !t.artists ? [t.track_id] : []));
   if (unnamed.length) after(() => cacheTrackDetails([...new Set(unnamed)], 5000));
+
+  const { total: remaining } = await unnamedTracks(1);
 
   return NextResponse.json({
     owner: { id: settings.owner_spotify_id, name: settings.owner_name, image: settings.owner_image },
@@ -42,6 +44,7 @@ export const GET = ownerOnly(async () => {
     },
     stats,
     contributors,
+    unnamed: remaining,
     currentMonth: monthKeyNow(settings.timezone),
     months: await listMonths(settings),
   });

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { db, getSettings } from "@/lib/db";
 import { buildPlaylist, listMonths, monthKeyNow } from "@/lib/playlists";
 import { syncMessages } from "@/lib/sync";
+import { fillTrackNames, unnamedTracks } from "@/lib/trackNames";
 
 export const maxDuration = 60;
 
@@ -15,6 +16,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const started = Date.now();
   const settings = await getSettings();
   const log: string[] = [];
   if (!settings.auto_enabled) log.push("Automatic playlists are off.");
@@ -38,6 +40,18 @@ export async function GET(req: NextRequest) {
       console.error(err);
       log.push(`Failed: ${err instanceof Error ? err.message : String(err)}`);
     }
+  }
+
+  // Use what's left of the minute to name songs, so new ones are ready for the share page.
+  try {
+    const budgetMs = 50000 - (Date.now() - started);
+    const { ids } = await unnamedTracks(200);
+    if (ids.length && budgetMs > 0) {
+      const { filled } = await fillTrackNames(ids, { budgetMs, steady: true });
+      log.push(`Named ${filled.length} songs.`);
+    }
+  } catch (err) {
+    console.error("naming songs failed", err);
   }
 
   const s = await db();

@@ -84,7 +84,7 @@ export function Avatar({
 }) {
   const hue = [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0);
   return src ? (
-    <img src={src} alt="" width={size} height={size} className={`${rounded} shrink-0 object-cover`} style={{ width: size, height: size }} />
+    <img src={src} alt="" loading="lazy" width={size} height={size} className={`${rounded} shrink-0 object-cover`} style={{ width: size, height: size }} />
   ) : (
     <span
       className={`${rounded} inline-flex shrink-0 items-center justify-center font-semibold text-black/70`}
@@ -139,7 +139,7 @@ export function SongList({
         <li key={s.track_id} className={`flex items-center gap-3 px-3 py-2.5 sm:px-5 ${s.unavailable ? "opacity-40" : ""}`}>
           <span className="w-6 text-right text-xs tabular-nums text-zinc-500">{i + 1}</span>
           {s.image_url ? (
-            <img src={s.image_url} alt="" className="h-11 w-11 shrink-0 rounded bg-white/5 object-cover" onError={(e) => (e.currentTarget.style.opacity = "0")} />
+            <img src={s.image_url} alt="" loading="lazy" className="h-11 w-11 shrink-0 rounded bg-white/5 object-cover" onError={(e) => (e.currentTarget.style.opacity = "0")} />
           ) : (
             <span className="h-11 w-11 shrink-0 rounded bg-white/5" />
           )}
@@ -152,7 +152,7 @@ export function SongList({
             >
               {s.unavailable ? "Unavailable track" : (s.name ?? "Spotify track")}
             </a>
-            <p className="truncate text-sm text-zinc-400">{s.artists ?? " "}</p>
+            {s.artists && <p className="truncate text-sm text-zinc-400">{s.artists}</p>}
             <p className="truncate text-xs text-zinc-500 sm:hidden">
               {s.posted_by.map((p) => p.name).join(", ")} · {day(s.first_posted_at)}
             </p>

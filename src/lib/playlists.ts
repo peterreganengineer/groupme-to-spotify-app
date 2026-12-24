@@ -22,6 +22,10 @@ export function playlistName(template: string, monthKey: string, groupName: stri
     .slice(0, 100);
 }
 
+export function isMonth(key: string) {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(key);
+}
+
 /** Current month key in the configured timezone, offset by `delta` months. */
 export function monthKeyNow(timezone: string, delta = 0) {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit" })
@@ -55,20 +59,25 @@ export async function listMonths(settings: Settings): Promise<MonthSummary[]> {
   const rows = await s<
     { month: string; songs: number; posts: number; contributors: number; pid: string | null; url: string | null; name: string | null; public: boolean | null; synced: number; updated_at: Date | null }[]
   >`
-    with m as (
-      select to_char(created_at at time zone ${tz}, 'YYYY-MM') as month,
+    with d as materialized (
+      select to_char(created_at at time zone ${tz}, 'YYYY-MM') as month, track_id, user_id from posts
+    ),
+    m as (
+      select month,
              count(distinct track_id)::int as songs,
              count(*)::int as posts,
              count(distinct user_id)::int as contributors
-      from posts group by 1
+      from d group by 1
+    ),
+    -- Only songs shared that month count: a linked playlist may hold others too.
+    y as (
+      select pt.month, count(*)::int as synced
+      from playlist_tracks pt join (select distinct month, track_id from d) x using (month, track_id)
+      group by 1
     )
     select m.*, p.spotify_playlist_id as pid, p.url, p.name, p.public, p.updated_at,
-           -- Only songs shared that month count: a linked playlist may hold others too.
-           (select count(*)::int from playlist_tracks pt
-             where pt.month = m.month and exists (
-               select 1 from posts po where po.track_id = pt.track_id
-                 and to_char(po.created_at at time zone ${tz}, 'YYYY-MM') = m.month)) as synced
-    from m left join playlists p on p.month = m.month
+           coalesce(y.synced, 0) as synced
+    from m left join playlists p on p.month = m.month left join y on y.month = m.month
     order by m.month desc`;
   return rows.map((r) => ({
     month: r.month,
@@ -89,6 +98,8 @@ export type MonthSong = {
   image_url: string | null;
   duration_ms: number | null;
   unavailable: boolean;
+  /** Whether a name lookup was tried. If so and `name` is null, Spotify has no name for it. */
+  looked_up: boolean;
   first_posted_at: string;
   times_posted: number;
   reactions: number;
@@ -112,6 +123,7 @@ export async function monthSongs(settings: Settings, month: string): Promise<Mon
            (select json_agg(distinct jsonb_build_object('name', q.sender_name, 'avatar', q.sender_avatar))
               from p q where q.track_id = p.track_id) as posted_by,
            t.name, t.artists, t.album, t.image_url, t.duration_ms, coalesce(t.unavailable, false) as unavailable,
+           t.track_id is not null as looked_up,
            exists (select 1 from playlist_tracks pt where pt.month = ${month} and pt.track_id = p.track_id) as in_playlist
     from p left join tracks t on t.track_id = p.track_id
     group by p.track_id, t.track_id

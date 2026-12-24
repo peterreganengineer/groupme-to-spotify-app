@@ -152,13 +152,14 @@ type SpotifyTrack = {
 };
 
 /**
- * Fetches and caches track details for any IDs not already cached.
+ * Fetches and caches full track details, for IDs with none or only a name (from fillTrackNames).
  * Uses the single-track endpoint, which Development Mode apps can still call.
  */
 export async function cacheTrackDetails(ids: string[], budgetMs = 20000) {
   const s = await db();
   if (!ids.length) return;
-  const known = await s<{ track_id: string }[]>`select track_id from tracks where track_id = any(${ids})`;
+  const known = await s<{ track_id: string }[]>`select track_id from tracks
+    where track_id = any(${ids}) and (artists is not null or unavailable)`;
   const knownSet = new Set(known.map((k) => k.track_id));
   const missing = ids.filter((id) => !knownSet.has(id));
   const deadline = Date.now() + budgetMs;
@@ -173,10 +174,12 @@ export async function cacheTrackDetails(ids: string[], budgetMs = 20000) {
         await s`insert into tracks (track_id, name, artists, album, image_url, duration_ms)
           values (${id}, ${t.name}, ${t.artists.map((a) => a.name).join(", ")}, ${t.album.name},
                   ${image?.url ?? t.album.images?.[0]?.url ?? null}, ${t.duration_ms})
-          on conflict (track_id) do nothing`;
+          on conflict (track_id) do update set name = excluded.name, artists = excluded.artists, album = excluded.album,
+            image_url = excluded.image_url, duration_ms = excluded.duration_ms`;
       } catch (err) {
         if (err instanceof SpotifyError && (err.status === 404 || err.status === 400)) {
-          await s`insert into tracks (track_id, unavailable) values (${id}, true) on conflict do nothing`;
+          await s`insert into tracks (track_id, unavailable) values (${id}, true)
+            on conflict (track_id) do update set unavailable = true`;
         } else {
           console.error("track lookup failed", id, err);
         }
