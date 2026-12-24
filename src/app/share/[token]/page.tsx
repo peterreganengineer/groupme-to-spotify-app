@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Contributors } from "@/components/Contributors";
+import { ShareMonthPicker } from "@/components/ShareMonthPicker";
 import { Logo } from "@/components/SignIn";
 import { Card, Posters, SongList, Stat } from "@/components/ui";
+import { contributorStats } from "@/lib/contributors";
 import { db } from "@/lib/db";
 import { monthLabel } from "@/lib/months";
 import { listMonths, monthKeyNow, monthSongs, type MonthSummary } from "@/lib/playlists";
@@ -37,8 +40,10 @@ export default async function SharePage({ params, searchParams }: PageProps<"/sh
   const s = await db();
   const [stats] = await s<{ songs: number; contributors: number }[]>`
     select count(distinct track_id)::int as songs, count(distinct user_id)::int as contributors from posts`;
+  const contributors = await contributorStats(settings);
   const current = monthKeyNow(settings.timezone);
-  const href = (m: string) => `/share/${encodeURIComponent(token)}?month=${m}`;
+  const basePath = `/share/${encodeURIComponent(token)}`;
+  const href = (m: string) => `${basePath}?month=${m}`;
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-24 sm:px-6">
@@ -50,7 +55,7 @@ export default async function SharePage({ params, searchParams }: PageProps<"/sh
         </div>
       </header>
 
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-3">
+      <section className="grid grid-cols-3 gap-2 sm:gap-4">
         <Stat label="Songs shared" value={stats.songs} />
         <Stat label="Months" value={months.length} />
         <Stat label="Contributors" value={stats.contributors} />
@@ -62,9 +67,14 @@ export default async function SharePage({ params, searchParams }: PageProps<"/sh
           <p className="mt-1 text-sm text-zinc-400">Songs show up here once they&apos;re shared in the chat.</p>
         </Card>
       ) : (
-        <section className="mt-6 grid gap-6 lg:grid-cols-[320px_1fr]">
-          <Card className="p-2">
-            <ul className="scrollbar-thin max-h-[560px] overflow-y-auto">
+        <>
+        <div className="mt-4">
+          <Contributors stats={contributors} />
+        </div>
+        <section className="mt-6 grid grid-cols-1 items-start gap-4 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-6">
+          {active && <ShareMonthPicker basePath={basePath} months={months.map(({ month, songs }) => ({ month, songs }))} active={active} />}
+          <Card padding="p-2" className="hidden lg:block">
+            <ul className="scrollbar-thin max-h-[720px] overflow-y-auto">
               {months.map((m) => (
                 <li key={m.month}>
                   <Link
@@ -97,8 +107,8 @@ export default async function SharePage({ params, searchParams }: PageProps<"/sh
           </Card>
 
           {active && (
-            <Card className="p-0">
-              <div className="flex flex-wrap items-center gap-4 border-b border-white/[0.07] p-5">
+            <Card padding="p-0" className="min-w-0 overflow-hidden">
+              <div className="flex flex-wrap items-center gap-4 border-b border-white/[0.07] p-4 sm:p-5">
                 <div className="min-w-0 flex-1">
                   <h1 className="text-2xl font-semibold tracking-tight">{monthLabel(active)}</h1>
                   <p className="mt-0.5 text-sm text-zinc-400">
@@ -113,6 +123,7 @@ export default async function SharePage({ params, searchParams }: PageProps<"/sh
             </Card>
           )}
         </section>
+        </>
       )}
     </div>
   );
@@ -125,7 +136,7 @@ function PlaylistLink({ playlist }: { playlist: MonthSummary["playlist"] }) {
     return <span className="text-sm text-zinc-500">Playlist is private</span>;
   }
   return (
-    <div className="text-right">
+    <div className="sm:text-right">
       <a
         href={playlist.url}
         target="_blank"

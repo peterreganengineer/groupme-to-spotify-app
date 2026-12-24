@@ -2,7 +2,8 @@
 
 A hosted web app that collects every Spotify song your GroupMe chat shares and turns each month's songs into a Spotify playlist, automatically.
 
-- **Dashboard**: songs per month, who shared what, likes, and top sharers
+- **Dashboard**: songs per month, who shared what, and likes. Works on phones too.
+- **Top contributors**: an all-time leaderboard by songs, likes or monthly streak, plus highlights like the most liked song, the trendsetter and the night owl
 - **One-click playlists**: create a month's playlist, or add the songs shared since you last updated it
 - **Automatic mode**: a daily job pulls new messages, keeps this month's playlist growing, and finishes last month's
 - **Full history import**: reads the whole chat back to the first message
@@ -71,7 +72,7 @@ Only you can sign in, and a Development Mode Spotify app allows just 5 users, so
 1. Open **Settings** and turn on **Share with friends**.
 2. Copy the link (`https://<your-app>.vercel.app/share/<token>`) and post it in the chat.
 
-The page shows each month's songs, who shared them, and likes. It has no buttons that change anything, and it doesn't show tokens or settings. It reads only from the database, so viewers never call Spotify. Track names and album art appear once the details are cached, which happens when you open that month on your dashboard.
+The page shows the top contributors, each month's songs, who shared them, and likes. It has no buttons that change anything, and it doesn't show tokens or settings. It reads only from the database, so viewers never call Spotify. Track names and album art appear once the details are cached, which happens when you open that month on your dashboard.
 
 - **Playlist links**: a month links to its playlist only if the playlist is public. Spotify opens private playlists only for their owner, so for those the page says the playlist is private. Turn on **Public playlists** in Settings before playlists are created. If you make a playlist public in Spotify later, the page shows the link once the app next adds songs to it, or right away if you link the playlist again.
 - **Turning it off**: with sharing off, the link returns 404. Turning it back on brings back the same link.

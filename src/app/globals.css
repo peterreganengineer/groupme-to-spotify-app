@@ -11,8 +11,14 @@
   color-scheme: dark;
 }
 
+/* The color sits on html so the body's glow stays in the body's box. Without it the
+   glow moves to the page canvas and repeats every screen height, behind the cards. */
+html {
+  background: #0b0d0c;
+}
+
 body {
-  background: radial-gradient(1200px 600px at 10% -10%, #12351f 0%, transparent 60%), #0b0d0c;
+  background: radial-gradient(1200px 600px at 10% -10%, #12351f 0%, transparent 60%) no-repeat;
   color: #e7ece9;
 }
 
