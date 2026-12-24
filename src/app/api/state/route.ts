@@ -1,7 +1,9 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { contributorStats } from "@/lib/contributors";
 import { db, getSettings } from "@/lib/db";
 import { listMonths, monthKeyNow } from "@/lib/playlists";
 import { ownerOnly } from "@/lib/session";
+import { cacheTrackDetails } from "@/lib/spotify";
 
 export const GET = ownerOnly(async () => {
   const settings = await getSettings();
@@ -9,11 +11,12 @@ export const GET = ownerOnly(async () => {
   const [stats] = await s<{ posts: number; songs: number; contributors: number }[]>`
     select count(*)::int as posts, count(distinct track_id)::int as songs,
            count(distinct user_id)::int as contributors from posts`;
-  const top = await s<{ name: string; avatar: string | null; posts: number }[]>`
-    select (array_agg(sender_name order by created_at desc))[1] as name,
-           (array_agg(sender_avatar order by created_at desc))[1] as avatar,
-           count(*)::int as posts
-    from posts group by user_id order by posts desc limit 5`;
+  const contributors = await contributorStats(settings);
+  // Fill in names for the highlighted songs, so the share page (which never calls
+  // Spotify) can show them. Runs after the response, so it can't slow the dashboard.
+  const { mostLiked, anthem } = contributors.highlights;
+  const unnamed = [mostLiked, anthem].flatMap((t) => (t && !t.name ? [t.track_id] : []));
+  if (unnamed.length) after(() => cacheTrackDetails([...new Set(unnamed)], 5000));
 
   return NextResponse.json({
     owner: { id: settings.owner_spotify_id, name: settings.owner_name, image: settings.owner_image },
@@ -38,7 +41,7 @@ export const GET = ownerOnly(async () => {
       started: !!settings.newest_message_id,
     },
     stats,
-    top,
+    contributors,
     currentMonth: monthKeyNow(settings.timezone),
     months: await listMonths(settings),
   });

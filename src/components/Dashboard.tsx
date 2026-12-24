@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Logo } from "./SignIn";
 import { MONTHS, monthLabel } from "@/lib/months";
-import { Avatar, Card, Posters, SongList, Stat } from "./ui";
+import { Contributors } from "./Contributors";
+import { Avatar, Card, MonthPicker, Posters, SongList, Stat } from "./ui";
+import type { ContributorStats } from "@/lib/contributors";
 import type { MonthSong, MonthSummary } from "@/lib/playlists";
 
 type State = {
@@ -26,7 +28,7 @@ type State = {
     started: boolean;
   };
   stats: { posts: number; songs: number; contributors: number };
-  top: { name: string; avatar: string | null; posts: number }[];
+  contributors: ContributorStats;
   currentMonth: string;
   months: MonthSummary[];
 };
@@ -240,7 +242,7 @@ export default function Dashboard() {
             </Card>
           </section>
 
-          <section className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <section className="mt-4 grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
             <Stat label="Songs shared" value={state.stats.songs} />
             <Stat label="Months" value={state.months.length} />
             <Stat label="Contributors" value={state.stats.contributors} />
@@ -256,19 +258,22 @@ export default function Dashboard() {
             </Card>
           ) : (
             <>
-            <div className="mt-6 flex items-center justify-between gap-3">
+            <div className="mt-4">
+              <Contributors stats={state.contributors} />
+            </div>
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-zinc-400">Already made playlists for some months on Spotify?</p>
               <Button variant="ghost" onClick={() => setShowLink(true)}>
                 Link existing playlists
               </Button>
             </div>
-            <section className="mt-4 grid gap-6 lg:grid-cols-[320px_1fr]">
+            <section className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-6">
+              {activeMonth && <MonthPicker months={state.months} active={activeMonth} onSelect={setSelected} />}
               <MonthList
                 months={state.months}
                 current={state.currentMonth}
                 active={activeMonth}
                 onSelect={setSelected}
-                top={state.top}
               />
               {activeMonth && (
                 <MonthDetail
@@ -338,18 +343,19 @@ function Shell({
     <div className="mx-auto max-w-6xl px-4 pb-24 sm:px-6">
       <header className="flex items-center gap-3 py-6">
         <Logo size={36} />
-        <span className="text-lg font-semibold tracking-tight">GroupMe → Spotify</span>
-        <div className="flex-1" />
+        <span className="min-w-0 flex-1 truncate font-semibold sm:text-lg tracking-tight">GroupMe → Spotify</span>
         {onSettings && (
-          <button onClick={onSettings} className="rounded-full px-3 py-1.5 text-sm text-zinc-400 hover:bg-white/5 hover:text-white">
+          <button onClick={onSettings} className="shrink-0 rounded-full py-1.5 text-sm text-zinc-400 hover:bg-white/5 hover:text-white sm:px-3">
             Settings
           </button>
         )}
         {owner && (
           <div className="flex items-center gap-2">
-            <Avatar src={owner.image} name={owner.name ?? owner.id} size={32} />
+            <span className="hidden sm:flex">
+              <Avatar src={owner.image} name={owner.name ?? owner.id} size={32} />
+            </span>
             <button
-              className="hidden text-sm text-zinc-400 hover:text-white sm:block"
+              className="shrink-0 text-sm text-zinc-400 hover:text-white"
               onClick={async () => {
                 await fetch("/api/auth/logout", { method: "POST" });
                 window.location.reload();
@@ -414,18 +420,15 @@ function MonthList({
   current,
   active,
   onSelect,
-  top,
 }: {
   months: MonthSummary[];
   current: string;
   active: string | null;
   onSelect: (m: string) => void;
-  top: State["top"];
 }) {
   return (
-    <div className="space-y-6">
-      <Card className="p-2">
-        <ul className="scrollbar-thin max-h-[560px] overflow-y-auto">
+      <Card padding="p-2" className="hidden lg:block">
+        <ul className="scrollbar-thin max-h-[720px] overflow-y-auto">
           {months.map((m) => {
             const pending = m.playlist ? Math.max(0, m.songs - m.playlist.synced) : 0;
             return (
@@ -464,23 +467,6 @@ function MonthList({
           })}
         </ul>
       </Card>
-
-      {top.length > 0 && (
-        <Card>
-          <p className="mb-3 text-xs uppercase tracking-wider text-zinc-500">Top sharers, all time</p>
-          <ol className="space-y-2.5">
-            {top.map((t, i) => (
-              <li key={i} className="flex items-center gap-3 text-sm">
-                <span className="w-4 text-zinc-500 tabular-nums">{i + 1}</span>
-                <Avatar src={t.avatar} name={t.name} size={26} />
-                <span className="flex-1 truncate">{t.name}</span>
-                <span className="tabular-nums text-zinc-400">{t.posts}</span>
-              </li>
-            ))}
-          </ol>
-        </Card>
-      )}
-    </div>
   );
 }
 
@@ -540,8 +526,8 @@ function MonthDetail({
   const playlist = summary?.playlist;
 
   return (
-    <Card className="p-0">
-      <div className="flex flex-wrap items-center gap-4 border-b border-white/[0.07] p-5">
+    <Card padding="p-0" className="min-w-0 overflow-hidden">
+      <div className="flex flex-wrap items-center gap-4 border-b border-white/[0.07] p-4 sm:p-5">
         <div className="min-w-0 flex-1">
           <h2 className="text-2xl font-semibold tracking-tight">{monthLabel(month)}</h2>
           <p className="mt-0.5 text-sm text-zinc-400">
@@ -623,7 +609,7 @@ function GroupPicker({
         value={q}
         onChange={(e) => setQ(e.target.value)}
         placeholder="Search your chats"
-        className="mt-4 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm outline-none focus:border-accent"
+        className="mt-4 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-base outline-none focus:border-accent sm:text-sm"
       />
       {error && <p className="mt-4 text-sm text-red-300">{error}</p>}
       {!groups && !error && <p className="mt-4 text-sm text-zinc-500">Loading your chats…</p>}
@@ -681,7 +667,7 @@ function SettingsDialog({
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#121614] p-6 shadow-2xl"
+        className="scrollbar-thin max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-[#121614] p-5 shadow-2xl sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-xl font-semibold">Settings</h2>
@@ -690,7 +676,7 @@ function SettingsDialog({
         <input
           value={form.name_template}
           onChange={(e) => setForm({ ...form, name_template: e.target.value })}
-          className="mt-1.5 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm outline-none focus:border-accent"
+          className="mt-1.5 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-base outline-none focus:border-accent sm:text-sm"
         />
         <p className="mt-1.5 text-xs text-zinc-500">
           Use {"{month}"}, {"{mon}"}, {"{mm}"}, {"{year}"}, {"{yy}"}, {"{group}"}. Preview:{" "}
@@ -701,7 +687,7 @@ function SettingsDialog({
         <select
           value={form.timezone}
           onChange={(e) => setForm({ ...form, timezone: e.target.value })}
-          className="mt-1.5 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm outline-none focus:border-accent"
+          className="mt-1.5 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-base outline-none focus:border-accent sm:text-sm"
         >
           {zones.map((z) => (
             <option key={z}>{z}</option>
@@ -934,7 +920,7 @@ function LinkDialog({
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl border border-white/10 bg-[#121614] p-6 shadow-2xl"
+        className="flex max-h-[90dvh] w-full max-w-2xl flex-col rounded-2xl border border-white/10 bg-[#121614] p-4 sm:p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-xl font-semibold">Link existing playlists</h2>
@@ -960,14 +946,14 @@ function LinkDialog({
                 const others = candidates.filter((c) => c.id !== value);
                 return (
                   <li key={m.month} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
-                    <div className="w-36 shrink-0">
+                    <div className="min-w-0 flex-1 sm:w-36 sm:flex-none">
                       <p className="text-sm font-medium">{monthLabel(m.month)}</p>
                       <p className="text-xs text-zinc-500">{m.songs} songs shared</p>
                     </div>
                     <select
                       value={value}
                       onChange={(e) => setChoice({ ...choice, [m.month]: e.target.value })}
-                      className={`min-w-0 flex-1 rounded-lg border bg-black/30 px-3 py-2 text-sm outline-none focus:border-accent ${
+                      className={`order-1 min-w-0 basis-full rounded-lg border bg-black/30 px-3 py-2 text-base outline-none sm:order-none sm:flex-1 sm:basis-0 sm:text-sm focus:border-accent ${
                         clash ? "border-red-500/60" : changed ? "border-accent/60" : "border-white/10"
                       }`}
                     >
@@ -999,7 +985,7 @@ function LinkDialog({
                       ) : null}
                     </span>
                     {others.length > 0 && (
-                      <p className="basis-full pl-[9.75rem] text-xs text-amber-300/90">
+                      <p className="order-2 basis-full text-xs sm:order-none sm:pl-[9.75rem] text-amber-300/90">
                         Also named for this month: {others.map((o) => byId.get(o.id)?.name).join(", ")}
                       </p>
                     )}

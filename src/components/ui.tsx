@@ -4,17 +4,69 @@
 // Presentational pieces shared by the owner's dashboard and the public share page.
 
 import { useMemo } from "react";
+import { monthLabel } from "@/lib/months";
 import type { MonthSong } from "@/lib/playlists";
 
-export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <div className={`rounded-2xl border border-white/[0.07] bg-white/[0.03] p-5 ${className}`}>{children}</div>;
+export function Card({
+  children,
+  className = "",
+  padding = "p-5",
+}: {
+  children: React.ReactNode;
+  className?: string;
+  /** Replaces the default padding; a second p-* in className wouldn't reliably win. */
+  padding?: string;
+}) {
+  return <div className={`rounded-2xl border border-white/[0.07] bg-white/[0.03] ${padding} ${className}`}>{children}</div>;
+}
+
+/** Month dropdown with previous/next buttons, shown instead of the month list on small screens. */
+export function MonthPicker({
+  months,
+  active,
+  onSelect,
+}: {
+  /** Newest first. */
+  months: { month: string; songs: number }[];
+  active: string;
+  onSelect: (month: string) => void;
+}) {
+  const i = months.findIndex((m) => m.month === active);
+  const step = (to: number, label: string, arrow: string) => (
+    <button
+      aria-label={label}
+      disabled={!months[to]}
+      onClick={() => onSelect(months[to].month)}
+      className="h-11 w-11 shrink-0 rounded-xl border border-white/10 bg-white/5 text-lg disabled:opacity-30"
+    >
+      {arrow}
+    </button>
+  );
+  return (
+    <div className="flex items-center gap-2 lg:hidden">
+      {step(i + 1, "Previous month", "‹")}
+      <select
+        aria-label="Month"
+        value={active}
+        onChange={(e) => onSelect(e.target.value)}
+        className="h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-[#121614] px-3 text-base outline-none focus:border-accent"
+      >
+        {months.map((m) => (
+          <option key={m.month} value={m.month}>
+            {monthLabel(m.month)} ({m.songs})
+          </option>
+        ))}
+      </select>
+      {step(i - 1, "Next month", "›")}
+    </div>
+  );
 }
 
 export function Stat({ label, value }: { label: string; value: number }) {
   return (
-    <Card>
-      <p className="text-3xl font-semibold tabular-nums tracking-tight">{value.toLocaleString()}</p>
-      <p className="mt-1 text-sm text-zinc-400">{label}</p>
+    <Card padding="p-3.5 sm:p-5">
+      <p className="text-xl font-semibold tabular-nums tracking-tight sm:text-3xl">{value.toLocaleString("en-US")}</p>
+      <p className="mt-1 text-xs text-zinc-400 sm:text-sm">{label}</p>
     </Card>
   );
 }
@@ -57,7 +109,7 @@ export function Posters({ songs }: { songs: MonthSong[] }) {
   }, [songs]);
   if (!posters.length) return null;
   return (
-    <div className="flex items-center gap-2 overflow-x-auto border-b border-white/[0.07] px-5 py-3 text-xs text-zinc-400">
+    <div className="flex items-center gap-2 overflow-x-auto border-b border-white/[0.07] px-4 py-3 text-xs sm:px-5 text-zinc-400">
       {posters.slice(0, 8).map((p) => (
         <span key={p.name} className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/5 py-1 pl-1 pr-2.5">
           <Avatar src={p.avatar} name={p.name} size={20} />
@@ -79,10 +131,12 @@ export function SongList({
   /** Set when rendered on the server, so server and browser format dates alike. */
   timeZone?: string;
 }) {
+  const day = (iso: string) =>
+    new Date(iso).toLocaleDateString(timeZone ? "en-US" : undefined, { month: "short", day: "numeric", timeZone });
   return (
-    <ol className="scrollbar-thin max-h-[620px] divide-y divide-white/[0.05] overflow-y-auto">
+    <ol className="scrollbar-thin divide-y divide-white/[0.05] lg:max-h-[620px] lg:overflow-y-auto">
       {songs.map((s, i) => (
-        <li key={s.track_id} className={`flex items-center gap-3 px-5 py-2.5 ${s.unavailable ? "opacity-40" : ""}`}>
+        <li key={s.track_id} className={`flex items-center gap-3 px-3 py-2.5 sm:px-5 ${s.unavailable ? "opacity-40" : ""}`}>
           <span className="w-6 text-right text-xs tabular-nums text-zinc-500">{i + 1}</span>
           {s.image_url ? (
             <img src={s.image_url} alt="" className="h-11 w-11 shrink-0 rounded bg-white/5 object-cover" onError={(e) => (e.currentTarget.style.opacity = "0")} />
@@ -99,6 +153,9 @@ export function SongList({
               {s.unavailable ? "Unavailable track" : (s.name ?? "Spotify track")}
             </a>
             <p className="truncate text-sm text-zinc-400">{s.artists ?? " "}</p>
+            <p className="truncate text-xs text-zinc-500 sm:hidden">
+              {s.posted_by.map((p) => p.name).join(", ")} · {day(s.first_posted_at)}
+            </p>
           </div>
           <div className="hidden items-center sm:flex" title={s.posted_by.map((p) => p.name).join(", ")}>
             {s.posted_by.slice(0, 3).map((p, j) => (
@@ -108,7 +165,7 @@ export function SongList({
             ))}
           </div>
           <span className="hidden w-16 text-right text-xs text-zinc-500 md:block">
-            {new Date(s.first_posted_at).toLocaleDateString(timeZone ? "en-US" : undefined, { month: "short", day: "numeric", timeZone })}
+            {day(s.first_posted_at)}
           </span>
           <span className="w-10 text-right text-xs tabular-nums text-zinc-400" title="Likes on the message">
             {s.reactions > 0 ? `♥ ${s.reactions}` : ""}
