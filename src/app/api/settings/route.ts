@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { db, getSettings } from "@/lib/db";
 import { getGroup } from "@/lib/groupme";
+import { newShareToken } from "@/lib/share";
 import { ownerOnly } from "@/lib/session";
 
 export const PUT = ownerOnly(async (req: NextRequest) => {
@@ -36,6 +37,14 @@ export const PUT = ownerOnly(async (req: NextRequest) => {
       throw new Error(`Unknown timezone: ${body.timezone}`);
     }
     await s`update settings set timezone = ${body.timezone} where id = 1`;
+  }
+  if (typeof body.share_enabled === "boolean") {
+    // Turning sharing on keeps the existing link, so links already sent keep working.
+    await s`update settings set share_enabled = ${body.share_enabled},
+      share_token = coalesce(share_token, ${newShareToken()}) where id = 1`;
+  }
+  if (body.rotate_share_token === true) {
+    await s`update settings set share_token = ${newShareToken()} where id = 1`;
   }
   return NextResponse.json({ ok: true });
 });

@@ -1,8 +1,9 @@
-/* eslint-disable @next/next/no-img-element -- remote avatars and album art from many hosts */
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Logo } from "./SignIn";
+import { MONTHS, monthLabel } from "@/lib/months";
+import { Avatar, Card, Posters, SongList, Stat } from "./ui";
 import type { MonthSong, MonthSummary } from "@/lib/playlists";
 
 type State = {
@@ -15,6 +16,7 @@ type State = {
     live_updates: boolean;
     timezone: string;
   };
+  share: { enabled: boolean; path: string | null };
   sync: {
     last_synced_at: string | null;
     backfill_done: boolean;
@@ -45,12 +47,6 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
   return body as T;
 }
-
-const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-];
-const monthLabel = (key: string) => `${MONTHS[+key.slice(5) - 1]} ${key.slice(0, 4)}`;
 
 function ago(iso: string | null) {
   if (!iso) return "never";
@@ -306,6 +302,7 @@ export default function Dashboard() {
         <SettingsDialog
           state={state}
           onClose={() => setShowSettings(false)}
+          onShareChanged={refresh}
           onSaved={() => {
             setShowSettings(false);
             refresh();
@@ -368,19 +365,6 @@ function Shell({
   );
 }
 
-function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <div className={`rounded-2xl border border-white/[0.07] bg-white/[0.03] p-5 ${className}`}>{children}</div>;
-}
-
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <Card>
-      <p className="text-3xl font-semibold tabular-nums tracking-tight">{value.toLocaleString()}</p>
-      <p className="mt-1 text-sm text-zinc-400">{label}</p>
-    </Card>
-  );
-}
-
 function Button({
   children,
   onClick,
@@ -422,30 +406,6 @@ function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean
         className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${checked ? "left-[22px]" : "left-0.5"}`}
       />
     </button>
-  );
-}
-
-function Avatar({
-  src,
-  name,
-  size,
-  rounded = "rounded-full",
-}: {
-  src: string | null;
-  name: string;
-  size: number;
-  rounded?: string;
-}) {
-  const hue = [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0);
-  return src ? (
-    <img src={src} alt="" width={size} height={size} className={`${rounded} shrink-0 object-cover`} style={{ width: size, height: size }} />
-  ) : (
-    <span
-      className={`${rounded} inline-flex shrink-0 items-center justify-center font-semibold text-black/70`}
-      style={{ width: size, height: size, background: `hsl(${hue} 60% 65%)`, fontSize: size * 0.4 }}
-    >
-      {name.slice(0, 1).toUpperCase()}
-    </span>
   );
 }
 
@@ -557,16 +517,6 @@ function MonthDetail({
   }, [load, summary?.songs]);
 
   const pending = songs?.filter((s) => !s.in_playlist && !s.unavailable).length ?? 0;
-  const posters = useMemo(() => {
-    const counts = new Map<string, { name: string; avatar: string | null; n: number }>();
-    for (const s of songs ?? [])
-      for (const p of s.posted_by) {
-        const c = counts.get(p.name) ?? { ...p, n: 0 };
-        c.n++;
-        counts.set(p.name, c);
-      }
-    return [...counts.values()].sort((a, b) => b.n - a.n);
-  }, [songs]);
 
   async function build() {
     setBuilding(true);
@@ -622,16 +572,7 @@ function MonthDetail({
         )}
       </div>
 
-      {posters.length > 0 && (
-        <div className="flex items-center gap-2 overflow-x-auto border-b border-white/[0.07] px-5 py-3 text-xs text-zinc-400">
-          {posters.slice(0, 8).map((p) => (
-            <span key={p.name} className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/5 py-1 pl-1 pr-2.5">
-              <Avatar src={p.avatar} name={p.name} size={20} />
-              {p.name.split(" ")[0]} <span className="text-zinc-500">{p.n}</span>
-            </span>
-          ))}
-        </div>
-      )}
+      {songs && <Posters songs={songs} />}
 
       {error && <p className="p-5 text-sm text-red-300">{error}</p>}
       {!songs && !error && (
@@ -641,50 +582,7 @@ function MonthDetail({
           ))}
         </div>
       )}
-      {songs && (
-        <ol className="scrollbar-thin max-h-[620px] divide-y divide-white/[0.05] overflow-y-auto">
-          {songs.map((s, i) => (
-            <li key={s.track_id} className={`flex items-center gap-3 px-5 py-2.5 ${s.unavailable ? "opacity-40" : ""}`}>
-              <span className="w-6 text-right text-xs tabular-nums text-zinc-500">{i + 1}</span>
-              {s.image_url ? (
-                <img src={s.image_url} alt="" className="h-11 w-11 shrink-0 rounded bg-white/5 object-cover" onError={(e) => (e.currentTarget.style.opacity = "0")} />
-              ) : (
-                <span className="h-11 w-11 shrink-0 rounded bg-white/5" />
-              )}
-              <div className="min-w-0 flex-1">
-                <a
-                  href={`https://open.spotify.com/track/${s.track_id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="block truncate font-medium hover:underline"
-                >
-                  {s.unavailable ? "Unavailable track" : (s.name ?? s.track_id)}
-                </a>
-                <p className="truncate text-sm text-zinc-400">{s.artists ?? " "}</p>
-              </div>
-              <div className="hidden items-center sm:flex" title={s.posted_by.map((p) => p.name).join(", ")}>
-                {s.posted_by.slice(0, 3).map((p, j) => (
-                  <span key={j} className={j ? "-ml-2" : ""}>
-                    <Avatar src={p.avatar} name={p.name} size={24} />
-                  </span>
-                ))}
-              </div>
-              <span className="hidden w-16 text-right text-xs text-zinc-500 md:block">
-                {new Date(s.first_posted_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-              </span>
-              <span className="w-10 text-right text-xs tabular-nums text-zinc-400" title="Likes on the message">
-                {s.reactions > 0 ? `♥ ${s.reactions}` : ""}
-              </span>
-              <span
-                className={`w-4 text-center text-xs ${s.in_playlist ? "text-accent" : "text-zinc-600"}`}
-                title={s.in_playlist ? "In playlist" : "Not in playlist yet"}
-              >
-                {s.in_playlist ? "✓" : "·"}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
+      {songs && <SongList songs={songs} showInPlaylist />}
     </Card>
   );
 }
@@ -757,7 +655,17 @@ const TIMEZONES = [
   "America/Anchorage", "Pacific/Honolulu", "Europe/London", "Europe/Berlin", "Asia/Tokyo", "Australia/Sydney", "UTC",
 ];
 
-function SettingsDialog({ state, onClose, onSaved }: { state: State; onClose: () => void; onSaved: () => void }) {
+function SettingsDialog({
+  state,
+  onClose,
+  onSaved,
+  onShareChanged,
+}: {
+  state: State;
+  onClose: () => void;
+  onSaved: () => void;
+  onShareChanged: () => Promise<unknown>;
+}) {
   const [form, setForm] = useState(state.settings);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -803,7 +711,7 @@ function SettingsDialog({ state, onClose, onSaved }: { state: State; onClose: ()
         <div className="mt-5 space-y-4">
           <Row
             title="Public playlists"
-            text="New playlists show on your Spotify profile."
+            text="New playlists show on your Spotify profile, and friends can open them from the share page."
             checked={form.playlist_public}
             onChange={(v) => setForm({ ...form, playlist_public: v })}
           />
@@ -820,6 +728,8 @@ function SettingsDialog({ state, onClose, onSaved }: { state: State; onClose: ()
             onChange={(v) => setForm({ ...form, live_updates: v })}
           />
         </div>
+
+        <ShareSettings share={state.share} onChanged={onShareChanged} />
 
         {error && <p className="mt-4 text-sm text-red-300">{error}</p>}
         <div className="mt-6 flex justify-end gap-2">
@@ -844,6 +754,70 @@ function SettingsDialog({ state, onClose, onSaved }: { state: State; onClose: ()
           </Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Turns the read-only share page on or off and rotates its link. Saves right away. */
+function ShareSettings({ share, onChanged }: { share: State["share"]; onChanged: () => Promise<unknown> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const url = share.path ? `${window.location.origin}${share.path}` : null;
+
+  async function update(body: Record<string, unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/api/settings", { method: "PUT", body: JSON.stringify(body) });
+      await onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-6 border-t border-white/10 pt-5">
+      <Row
+        title="Share with friends"
+        text="A read-only page anyone with the link can open, without signing in."
+        checked={share.enabled}
+        onChange={(v) => update({ share_enabled: v })}
+      />
+      {share.enabled && url && (
+        <div className="mt-3 space-y-2">
+          <div className="flex gap-2">
+            <input
+              readOnly
+              value={url}
+              onFocus={(e) => e.currentTarget.select()}
+              className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-zinc-300 outline-none"
+            />
+            <Button
+              variant="ghost"
+              onClick={async () => {
+                await navigator.clipboard.writeText(url);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              }}
+            >
+              {copied ? "Copied" : "Copy"}
+            </Button>
+          </div>
+          <button
+            disabled={busy}
+            onClick={() => {
+              if (confirm("Make a new link? The current link will stop working.")) update({ rotate_share_token: true });
+            }}
+            className="text-xs text-zinc-400 hover:text-white disabled:opacity-50"
+          >
+            Make a new link
+          </button>
+        </div>
+      )}
+      {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
     </div>
   );
 }

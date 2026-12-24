@@ -25,6 +25,10 @@ export const GET = ownerOnly(async () => {
       live_updates: settings.live_updates,
       timezone: settings.timezone,
     },
+    share: {
+      enabled: settings.share_enabled,
+      path: settings.share_token ? `/share/${settings.share_token}` : null,
+    },
     sync: {
       last_synced_at: settings.last_synced_at,
       backfill_done: settings.backfill_done,

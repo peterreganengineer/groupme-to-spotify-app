@@ -1,10 +1,6 @@
 import { db, getSettings, type Settings } from "./db";
-import { addTracks, createPlaylist, playlistExists } from "./spotify";
-
-const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-];
+import { MONTHS } from "./months";
+import { addTracks, createPlaylist, findOwnPlaylist } from "./spotify";
 
 /** "2026-11" → { year: 2026, month: 11 } */
 export function parseMonth(key: string) {
@@ -42,14 +38,22 @@ export type MonthSummary = {
   songs: number;
   posts: number;
   contributors: number;
-  playlist: { id: string; url: string | null; name: string | null; synced: number; updated_at: string } | null;
+  playlist: {
+    id: string;
+    url: string | null;
+    name: string | null;
+    /** Public on Spotify; null if not known yet (linked before this was tracked). */
+    public: boolean | null;
+    synced: number;
+    updated_at: string;
+  } | null;
 };
 
 export async function listMonths(settings: Settings): Promise<MonthSummary[]> {
   const s = await db();
   const tz = settings.timezone;
   const rows = await s<
-    { month: string; songs: number; posts: number; contributors: number; pid: string | null; url: string | null; name: string | null; synced: number; updated_at: Date | null }[]
+    { month: string; songs: number; posts: number; contributors: number; pid: string | null; url: string | null; name: string | null; public: boolean | null; synced: number; updated_at: Date | null }[]
   >`
     with m as (
       select to_char(created_at at time zone ${tz}, 'YYYY-MM') as month,
@@ -58,7 +62,7 @@ export async function listMonths(settings: Settings): Promise<MonthSummary[]> {
              count(distinct user_id)::int as contributors
       from posts group by 1
     )
-    select m.*, p.spotify_playlist_id as pid, p.url, p.name, p.updated_at,
+    select m.*, p.spotify_playlist_id as pid, p.url, p.name, p.public, p.updated_at,
            -- Only songs shared that month count: a linked playlist may hold others too.
            (select count(*)::int from playlist_tracks pt
              where pt.month = m.month and exists (
@@ -72,7 +76,7 @@ export async function listMonths(settings: Settings): Promise<MonthSummary[]> {
     posts: r.posts,
     contributors: r.contributors,
     playlist: r.pid
-      ? { id: r.pid, url: r.url, name: r.name, synced: r.synced, updated_at: r.updated_at!.toISOString() }
+      ? { id: r.pid, url: r.url, name: r.name, public: r.public, synced: r.synced, updated_at: r.updated_at!.toISOString() }
       : null,
   }));
 }
@@ -144,9 +148,15 @@ async function buildLocked(month: string): Promise<BuildResult> {
     select spotify_playlist_id, url, name from playlists where month = ${month}`;
   let created = false;
 
-  if (existing && !(await playlistExists(existing.spotify_playlist_id))) {
-    await s`delete from playlists where month = ${month}`;
-    existing = undefined;
+  if (existing) {
+    const found = await findOwnPlaylist(existing.spotify_playlist_id);
+    if (!found) {
+      await s`delete from playlists where month = ${month}`;
+      existing = undefined;
+    } else if (found.public !== null) {
+      // Keep the share page's public/private note current.
+      await s`update playlists set public = ${found.public} where month = ${month}`;
+    }
   }
 
   if (!existing) {
@@ -156,8 +166,8 @@ async function buildLocked(month: string): Promise<BuildResult> {
       settings.playlist_public,
       `Every Spotify track shared in ${settings.group_name ?? "the group chat"} during ${playlistName("{month} {year}", month, null)}.`,
     );
-    await s`insert into playlists (month, spotify_playlist_id, url, name)
-      values (${month}, ${pl.id}, ${pl.external_urls?.spotify ?? null}, ${pl.name})`;
+    await s`insert into playlists (month, spotify_playlist_id, url, name, public)
+      values (${month}, ${pl.id}, ${pl.external_urls?.spotify ?? null}, ${pl.name}, ${pl.public ?? settings.playlist_public})`;
     existing = { spotify_playlist_id: pl.id, url: pl.external_urls?.spotify ?? null, name: pl.name };
     created = true;
   }

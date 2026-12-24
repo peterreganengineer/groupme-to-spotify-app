@@ -186,7 +186,7 @@ export async function cacheTrackDetails(ids: string[], budgetMs = 20000) {
   await Promise.all(Array.from({ length: 4 }, worker));
 }
 
-type Playlist = { id: string; name: string; external_urls: { spotify: string } };
+type Playlist = { id: string; name: string; public?: boolean | null; external_urls: { spotify: string } };
 
 /** Creates a playlist for the signed-in user (new /me endpoint, legacy fallback). */
 export async function createPlaylist(name: string, isPublic: boolean, description: string) {
@@ -201,19 +201,20 @@ export async function createPlaylist(name: string, isPublic: boolean, descriptio
 }
 
 /**
- * Whether the playlist is still in the owner's library. Deleting a playlist in
- * Spotify only unfollows it (GET /playlists/{id} keeps working), so check the
- * owner's own list instead.
+ * The playlist as listed in the owner's library, or null if it's gone. Deleting
+ * a playlist in Spotify only unfollows it (GET /playlists/{id} keeps working),
+ * so check the owner's own list instead.
  */
-export async function playlistExists(id: string) {
+export async function findOwnPlaylist(id: string) {
   for (let offset = 0; offset < 2000; offset += 50) {
-    const page = await spotify<{ items: ({ id: string } | null)[]; next: string | null }>(
+    const page = await spotify<{ items: ({ id: string; public?: boolean | null } | null)[]; next: string | null }>(
       `/me/playlists?limit=50&offset=${offset}`,
     );
-    if (page.items.some((p) => p?.id === id)) return true;
-    if (!page.next) return false;
+    const found = page.items.find((p) => p?.id === id);
+    if (found) return { id: found.id, public: typeof found.public === "boolean" ? found.public : null };
+    if (!page.next) return null;
   }
-  return false;
+  return null;
 }
 
 /**

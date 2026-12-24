@@ -54,6 +54,7 @@ type ApiPlaylist = {
   id: string;
   name: string;
   owner: { id: string };
+  public?: boolean | null;
   external_urls?: { spotify?: string };
   images?: { url: string; width: number | null }[] | null;
   tracks?: { total: number };
@@ -128,7 +129,7 @@ export type LinkResult = { month: string; name: string; inPlaylist: number; miss
  */
 export async function linkPlaylist(month: string, playlistId: string): Promise<LinkResult> {
   const s = await db();
-  const pl = await spotify<ApiPlaylist>(`/playlists/${encodeURIComponent(playlistId)}?fields=id,name,owner(id),external_urls`);
+  const pl = await spotify<ApiPlaylist>(`/playlists/${encodeURIComponent(playlistId)}?fields=id,name,owner(id),public,external_urls`);
   const { owner_spotify_id: me, timezone } = await getSettings();
   if (pl.owner?.id !== me) throw new Error(`"${pl.name}" belongs to another Spotify account.`);
   const trackIds = await playlistTrackIds(pl.id);
@@ -136,8 +137,8 @@ export async function linkPlaylist(month: string, playlistId: string): Promise<L
   await s.begin(async (t) => {
     // A playlist belongs to one month, and a month has one playlist.
     await t`delete from playlists where month = ${month} or spotify_playlist_id = ${pl.id}`;
-    await t`insert into playlists (month, spotify_playlist_id, url, name)
-      values (${month}, ${pl.id}, ${pl.external_urls?.spotify ?? null}, ${pl.name})`;
+    await t`insert into playlists (month, spotify_playlist_id, url, name, public)
+      values (${month}, ${pl.id}, ${pl.external_urls?.spotify ?? null}, ${pl.name}, ${pl.public ?? null})`;
     if (trackIds.length) {
       await t`insert into playlist_tracks ${t(trackIds.map((track_id) => ({ month, track_id })))} on conflict do nothing`;
     }
